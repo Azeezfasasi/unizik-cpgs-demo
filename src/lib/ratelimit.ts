@@ -32,3 +32,7 @@ function make(prefix: string, max: number, window: `${number} m`): Limiter {
 export const loginLimiter = make('login', 10, '15 m');
 export const verifyLimiter = make('verify', 30, '1 m');
 export const apiLimiter = make('api', 120, '1 m');
+/** Per student (IP address) on the public request site. */
+export const requestLookupLimiter = make('req-lookup', 10, '5 m');
+export const requestSubmitLimiter = make('req-submit', 10, '15 m');
+export const requestReadLimiter = make('req-read', 60, '1 m');

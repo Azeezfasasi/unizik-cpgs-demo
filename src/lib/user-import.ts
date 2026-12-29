@@ -18,7 +18,7 @@ const SHEET = 'Staff';
  * Roles that can be created in bulk. System administrators are created one at a time on the
  * Users page, so a spreadsheet can never hand out full control of the system.
  */
-const BULK_ROLES = (Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== 'SUPER_ADMIN');
+const BULK_ROLES = (Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== 'SUPER_ADMIN' && r !== 'REQUEST_PORTAL');
 const DEPT_ROLES: Role[] = ['DEPT_OFFICER', 'HOD'];
 const FACULTY_ROLES: Role[] = ['FACULTY_PG'];
 
@@ -33,6 +33,8 @@ const ROLE_ALIASES: Record<string, Role> = {
   provost: 'PROVOST', headofrecords: 'HEAD_RECORDS', records: 'HEAD_RECORDS', headrecords: 'HEAD_RECORDS',
   taskforcelead: 'TASKFORCE_LEAD', indexer: 'INDEXER', qareviewer: 'QA_REVIEWER', qa: 'QA_REVIEWER',
   auditor: 'AUDITOR', internalauditor: 'AUDITOR',
+  recordsofficer: 'RECORDS_OFFICER', examsofficer: 'RECORDS_OFFICER', examofficer: 'RECORDS_OFFICER',
+  examsandrecords: 'RECORDS_OFFICER', examandrecords: 'RECORDS_OFFICER', examsandrecordsofficer: 'RECORDS_OFFICER',
   systemadministrator: 'SUPER_ADMIN', superadmin: 'SUPER_ADMIN', admin: 'SUPER_ADMIN',
 };
 const roleKey = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
@@ -157,7 +159,7 @@ export async function planUserImport(buf: ArrayBuffer, fileName: string) {
 
     const role = parseRole(roleText);
     if (!role) err('Role', roleText ? `Unknown role "${roleText}"; see the Notes sheet of the template` : 'Enter the role');
-    else if (role === 'SUPER_ADMIN') err('Role', 'System Administrator accounts must be created one at a time on the Users page');
+    else if (role === 'SUPER_ADMIN' || role === 'REQUEST_PORTAL') err('Role', `${ROLE_LABELS[role]} accounts must be created one at a time on the Users page`);
 
     let department: UserRow['department'], faculty: UserRow['faculty'];
     if (role && DEPT_ROLES.includes(role)) {

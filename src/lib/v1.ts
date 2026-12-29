@@ -7,6 +7,7 @@ import { NotFoundError, UserError } from './errors';
 import { firstError } from './validators';
 import { canSee, ROLE_LABELS, type Permission, type Role } from './rbac';
 import { apiKeyFromHeaders } from './apikeys';
+import { GatewayError } from './gateways/types';
 import { apiLimiter } from './ratelimit';
 import type { ActionState } from './action-state';
 
@@ -23,11 +24,15 @@ export const apiError = (status: number, message: string, extra: Partial<ApiErro
  * Wraps a /api/v1 route: per-key rate limiting, then turns auth, validation and business
  * errors into the standard error body.
  */
-export function v1<A extends [Request, ...unknown[]]>(fn: (...args: A) => Promise<Response>) {
+export function v1<A extends [Request, ...unknown[]]>(
+  fn: (...args: A) => Promise<Response>,
+  /** perKeyLimit: false for the request site, whose one key serves every student (limited per student instead). */
+  { perKeyLimit = true } = {},
+) {
   return async (...args: A) => {
     try {
       const token = apiKeyFromHeaders(args[0].headers);
-      if (token && !(await apiLimiter.limit(token.slice(0, 15))).success) {
+      if (perKeyLimit && token && !(await apiLimiter.limit(token.slice(0, 15))).success) {
         return apiError(429, 'Rate limit exceeded: at most 120 requests per minute per key');
       }
       return await fn(...args);
@@ -35,7 +40,7 @@ export function v1<A extends [Request, ...unknown[]]>(fn: (...args: A) => Promis
       unstable_rethrow(e);
       if (e instanceof AuthError) return apiError(e.status, e.message);
       if (e instanceof NotFoundError) return apiError(404, e.message);
-      if (e instanceof UserError) return apiError(422, e.message);
+      if (e instanceof UserError || e instanceof GatewayError) return apiError(422, e.message);
       if (e instanceof ZodError) return apiError(422, firstError(e));
       if (e instanceof SyntaxError) return apiError(400, 'Request body is not valid JSON');
       console.error('[api v1]', e);

@@ -23,7 +23,7 @@ npm run dev                     # terminal 2: http://localhost:3000
 
 Without Cloudinary, Brevo or Upstash keys the app still runs: scans are stored in `./storage`, emails are printed to the console and rate limiting is in memory. Set `REQUIRE_MFA=false` locally to skip authenticator enrolment.
 
-Demo accounts (password `Demo-Password-2026`): `provost@`, `records@`, `taskforce@`, `indexer@`, `qa@`, `pgc.csc@`, `hod.csc@`, `subdean.phs@`, `audit@`, `admin@demo.unizik.edu.ng`. Demo verification code: `DEMO-2345`.
+Demo accounts (password `Demo-Password-2026`): `provost@`, `records@`, `taskforce@`, `indexer@`, `qa@`, `pgc.csc@`, `hod.csc@`, `subdean.phs@`, `audit@`, `officer@`, `admin@demo.unizik.edu.ng`. Demo verification code: `DEMO-2345`.
 
 ## Scripts
 
@@ -52,18 +52,40 @@ scripts/              local-db and seed
 
 Every server action and route handler re-checks the session, role and department scope through `src/lib/auth.ts`; hiding a button is never the only guard.
 
+## Student document requests
+
+Students request and pay for a statement of result or transcript on a separate public site (the `unizik-student-result-request` app). That site holds no data or gateway keys: it calls `/api/v1/student-requests` here.
+
+1. The student enters a matric number, chooses a document, says where to send it, and pays. **An unpaid request is not shown to staff.**
+2. Once the gateway confirms the exact amount, the request appears under **Document requests** (`/requests`).
+3. Staff confirm the payment (the gateway is asked again), then issue and send the document.
+4. **Payments** (`/payments`) lists everyone who has paid, with filters, the full history of attempts, and Excel/CSV export for any dates.
+
+**No document can be generated without a paid, confirmed request.** `issueDocument` enforces this for the portal and the REST API (`POST /records/{id}/documents` needs a `requestId`). One payment produces one document; it can be reissued only after the document is revoked.
+
+Roles: Head of Records and **Exams & Records Officer** process requests; Provost and Auditor can view them; only the System Administrator can change gateway keys.
+
+Setup:
+
+1. Users → add an account with the role **Student request site (API only)**, then API & integrations → create a key that acts as it. Put the key in the request site's `CPGS_API_KEY`. This role can only submit requests.
+2. Set `REQUEST_SITE_URL` here, and `SETTINGS_ENCRYPTION_KEY` before saving gateway keys.
+3. Fees and gateways → enter the fees and keys, and set the webhook URL shown there in the gateway's dashboard. A Paystack account has one webhook URL: if it already points to the payment portal, payments here are still confirmed when the student returns and by the re-check below.
+4. Call `/api/cron/requery-payments` every 15 minutes from an external scheduler with `Authorization: Bearer <CRON_SECRET>` (Vercel runs it once a day).
+
+Gateway code follows the payment portal's; its `docs/GATEWAYS.md` lists what to test before going live with Credo or Remita. For local trials set `PAYMENT_TEST_MODE=1`.
+
 ## Deploy (Vercel + Atlas)
 
 1. Create an Atlas M10+ cluster (continuous backup), a database user without delete rights on `auditlogs`, and set `MONGODB_URI`.
 2. Create a Cloudinary account, enable backups and strict transformations, set the three `CLOUDINARY_*` variables.
 3. Set every variable from `.env.example` in Vercel for Production and Preview (separate database and Cloudinary folder for Preview). Set `REQUIRE_MFA=true` and `APP_URL` to the public domain.
 4. Deploy, then run `npm run seed` once against production and sign in as the SUPER_ADMIN to change the password and enrol MFA.
-5. `vercel.json` schedules `verify-audit` (01:00 WAT), `backup-files` (02:00 WAT) and `reminders` (08:00 WAT). Vercel sends `CRON_SECRET` automatically.
+5. `vercel.json` schedules `verify-audit` (01:00 WAT), `backup-files` (02:00 WAT) `reminders` (08:00 WAT) and `requery-payments` (06:00 WAT). Vercel sends `CRON_SECRET` automatically.
 6. Add an uptime check on `/api/health`.
 
 ## Open items for the Records Unit
 
 - **Grading bands are provisional.** `src/lib/grading.ts` holds the default class-of-degree bands; confirm the official CPGS table per session. Mismatches are shown as warnings, never auto-corrected.
 - **Second backup store.** `backup-files` verifies every file's checksum nightly but only copies when `BACKUP_DIR` points at the university server.
-- **Payments (Remita/Paystack)** for graduand transcript requests are not implemented yet; staff issue documents from the record page.
+- **Document fees** start unset: enter them under Student requests → Fees and gateways before opening the request site.
 - Number of boxes and sessions, scanner availability, and the breach procedure sign-off (see the guide).

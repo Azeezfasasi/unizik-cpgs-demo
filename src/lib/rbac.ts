@@ -1,6 +1,7 @@
 export const ROLES = [
   'SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'INDEXER',
   'QA_REVIEWER', 'DEPT_OFFICER', 'HOD', 'FACULTY_PG', 'AUDITOR',
+  'RECORDS_OFFICER', 'REQUEST_PORTAL',
 ] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -15,6 +16,8 @@ export const ROLE_LABELS: Record<Role, string> = {
   HOD: 'Head of Department',
   FACULTY_PG: 'Faculty PG Sub-Dean',
   AUDITOR: 'Internal Auditor',
+  RECORDS_OFFICER: 'Exams & Records Officer',
+  REQUEST_PORTAL: 'Student request site (API only)',
 };
 
 export const PERMISSIONS = {
@@ -22,8 +25,8 @@ export const PERMISSIONS = {
   'structure:manage':   ['SUPER_ADMIN'],
   /** Add (never change) departments and programmes found in PG Board lists during import. */
   'structure:extend':   ['SUPER_ADMIN', 'HEAD_RECORDS', 'TASKFORCE_LEAD'],
-  'record:read':        ['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'AUDITOR', 'DEPT_OFFICER', 'HOD', 'FACULTY_PG'],
-  'record:read:all':    ['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'AUDITOR'],
+  'record:read':        ['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'AUDITOR', 'DEPT_OFFICER', 'HOD', 'FACULTY_PG', 'RECORDS_OFFICER'],
+  'record:read:all':    ['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'AUDITOR', 'RECORDS_OFFICER'],
   'record:export':      ['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS'],
   'record:lock':        ['HEAD_RECORDS'],
   'legacy:upload':      ['INDEXER', 'TASKFORCE_LEAD'],
@@ -34,7 +37,18 @@ export const PERMISSIONS = {
   'submission:approve': ['HOD', 'FACULTY_PG', 'HEAD_RECORDS', 'PROVOST'],
   'amendment:request':  ['HEAD_RECORDS'],
   'amendment:approve':  ['PROVOST'],
-  'transcript:issue':   ['SUPER_ADMIN', 'HEAD_RECORDS'],
+  'transcript:issue':   ['SUPER_ADMIN', 'HEAD_RECORDS', 'RECORDS_OFFICER'],
+  /** Students' document requests and their payments. */
+  'request:read':       ['SUPER_ADMIN', 'HEAD_RECORDS', 'RECORDS_OFFICER', 'PROVOST', 'AUDITOR'],
+  /** Confirm payment, decline, and mark as sent. */
+  'request:process':    ['SUPER_ADMIN', 'HEAD_RECORDS', 'RECORDS_OFFICER'],
+  'payment:export':     ['SUPER_ADMIN', 'HEAD_RECORDS', 'RECORDS_OFFICER', 'AUDITOR'],
+  /** What each document costs and whether it can be requested. */
+  'request:fees':       ['SUPER_ADMIN', 'HEAD_RECORDS'],
+  /** Gateway keys and charges: whoever holds this decides where the money goes. */
+  'request:gateways':   ['SUPER_ADMIN'],
+  /** The public request site's API key, and nothing else: it can never read results. */
+  'request:submit':     ['REQUEST_PORTAL'],
   /** Letterhead officers, signatory and reference numbers printed on issued documents. */
   'documents:settings': ['SUPER_ADMIN', 'HEAD_RECORDS'],
   'audit:read':         ['SUPER_ADMIN', 'AUDITOR', 'PROVOST'],

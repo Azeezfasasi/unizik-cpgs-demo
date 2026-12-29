@@ -31,7 +31,7 @@ export async function canEdit(user: CurrentUser, sheet: SheetRef) {
 
 /** Mongo filter for the sheets a user may list (mirrors canView). */
 export async function viewableSheetsFilter(user: CurrentUser): Promise<Record<string, unknown>> {
-  if (['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'AUDITOR'].includes(user.role)) return {};
+  if (['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'AUDITOR', 'RECORDS_OFFICER'].includes(user.role)) return {};
   if (['DEPT_OFFICER', 'HOD', 'FACULTY_PG'].includes(user.role)) {
     const ids = await scopedDepartmentIds(user);
     return { department: { $in: ids ?? [] } };
@@ -42,7 +42,7 @@ export async function viewableSheetsFilter(user: CurrentUser): Promise<Record<st
 
 /** Who may view a sheet: scoped readers, plus taskforce members on the sheet's box. */
 export async function canView(user: CurrentUser, sheet: SheetRef & { createdBy?: unknown }) {
-  if (['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'AUDITOR'].includes(user.role)) return true;
+  if (['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'AUDITOR', 'RECORDS_OFFICER'].includes(user.role)) return true;
   if (['DEPT_OFFICER', 'HOD', 'FACULTY_PG'].includes(user.role)) {
     try { await assertInScope(user, sheet.department); return true; } catch { return false; }
   }
