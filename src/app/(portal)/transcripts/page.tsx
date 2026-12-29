@@ -47,8 +47,8 @@ async function TranscriptsPageContent({ searchParams }: PageProps<'/transcripts'
     <>
       <PageHeader
         title="Issued documents"
-        description="Statements of result and transcripts carry a verification code and QR. Issue new documents from a graduand's record page."
-        actions={<Link href="/records?locked=1" className="btn-primary">Find a record to issue</Link>}
+        description="Statements of result and transcripts carry a verification code and QR. New documents are issued from paid document requests."
+        actions={<Link href="/requests" className="btn-primary">Document requests</Link>}
       />
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         <StatCard label="Documents issued" value={total} tone="brand" />

@@ -49,3 +49,7 @@ export function boardLine(r: BoardFields) {
     r.boardMeeting ? `${r.boardMeeting} Board` : '',
   ].filter(Boolean).join('  ·  ');
 }
+
+/** Kobo → "₦45,500.00". Payment amounts are stored in kobo. */
+export const naira = (kobo: number) =>
+  `₦${(kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

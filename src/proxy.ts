@@ -18,6 +18,6 @@ export const config = {
   matcher: [
     '/dashboard/:path*', '/records/:path*', '/sheets/:path*', '/digitization/:path*',
     '/submissions/:path*', '/approvals/:path*', '/amendments/:path*', '/transcripts/:path*',
-    '/admin/:path*', '/audit/:path*', '/account/:path*', '/setup/:path*', '/mfa',
+    '/requests/:path*', '/payments/:path*', '/admin/:path*', '/audit/:path*', '/account/:path*', '/setup/:path*', '/mfa',
   ],
 };

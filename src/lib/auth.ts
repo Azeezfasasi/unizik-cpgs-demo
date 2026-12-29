@@ -114,6 +114,8 @@ export async function scopedDepartmentIds(user: CurrentUser): Promise<Types.Obje
   if (DEPARTMENT_ROLES.includes(user.role)) {
     return user.department ? [new Types.ObjectId(user.department)] : [];
   }
+  // The request site's account sees no records or statistics at all.
+  if (user.role === 'REQUEST_PORTAL') return [];
   if (FACULTY_ROLES.includes(user.role)) {
     if (!user.faculty) return [];
     const depts = await Department.find({ faculty: user.faculty }).select('_id').lean();

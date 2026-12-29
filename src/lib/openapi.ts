@@ -109,7 +109,7 @@ const exAudit = { id: ID, seq: 1042, at: NOW, actor: '6acd40af9c18c073359430d1',
 
 // ---------------------------------------------------------------- schemas
 
-const ROLE_ENUM = ['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'INDEXER', 'QA_REVIEWER', 'DEPT_OFFICER', 'HOD', 'FACULTY_PG', 'AUDITOR'];
+const ROLE_ENUM = ['SUPER_ADMIN', 'PROVOST', 'HEAD_RECORDS', 'TASKFORCE_LEAD', 'INDEXER', 'QA_REVIEWER', 'DEPT_OFFICER', 'HOD', 'FACULTY_PG', 'AUDITOR', 'RECORDS_OFFICER', 'REQUEST_PORTAL'];
 const CLASS_ENUM = ['DISTINCTION', 'CREDIT', 'MERIT', 'PASS', 'FAIL', 'NOT_APPLICABLE'];
 const STATUS_ENUM = ['DRAFT', 'SUBMITTED', 'HOD_APPROVED', 'FACULTY_APPROVED', 'RECORDS_VERIFIED', 'PROVOST_APPROVED', 'SENATE_APPROVED', 'RETURNED', 'INDEXED', 'QA_PASSED', 'LOCKED'];
 const DEGREE_ENUM = ['PGD', 'MA', 'MSc', 'MEd', 'MBA', 'LLM', 'MPhil', 'PhD'];
@@ -239,10 +239,11 @@ const schemas: Json = {
     lookups: int('Times checked on the verification page'), record: id(), createdAt: str(), verifyUrl: str(), pdfUrl: str(),
   }),
   DocumentIssue: obj({
+    requestId: id('The paid, confirmed student request the document is for'),
     kind: str(undefined, { enum: ['STATEMENT_OF_RESULT', 'TRANSCRIPT'] }), issuedTo: str('Who the document is for', { minLength: 3 }),
     validDays: int(undefined, { enum: [90, 365, 1825] }), email: str("Optional: the graduand's email", { format: 'email' }),
     recipients: { ...arr(str(undefined, { format: 'email' })), maxItems: 10, description: 'Optional: other addresses (employers, institutions). Each gets its own email with the PDF attached, a download link and the verification code' },
-  }, ['kind', 'issuedTo', 'validDays']),
+  }, ['requestId', 'kind', 'issuedTo', 'validDays']),
   EmailResult: obj({ ok: bool(), message: str(undefined, { example: 'Emailed to hr@employer.com, admissions@university.edu.' }), data: { type: 'null' }, warnings: arr(str('Addresses that could not be sent to, with the reason')) }),
   Amendment: obj({
     id: id(), record: id(), status: str(undefined, { enum: ['PENDING', 'APPROVED', 'REJECTED'] }), reason: str(),
@@ -304,6 +305,10 @@ const sheetAction = (summary: string, roles: string, description: string, body?:
     responses: { 200: actionOk(), ...errs(401, 403, 404, 422, 429) },
   }),
 });
+
+const SITE = 'the student request site’s account only (role REQUEST_PORTAL)';
+const SITE_NOTE = 'Send the student’s IP address as `X-Student-IP`: limits are counted per student, not per key.';
+const REQUEST_NO = { name: 'requestNo', in: 'path', required: true, schema: str(undefined, { example: 'REQ-26-8F3K9Q2M' }) };
 
 const paths: Json = {
   // System
@@ -380,8 +385,8 @@ const paths: Json = {
     parameters: [pathId('id', 'Record id')],
     get: op('Documents', 'Documents issued for a record', 'Head of Records, Provost, Auditor, System Administrator', { responses: { 200: ok('Documents', dataOf(arr(ref('Document'))), { data: [exDocument] }), ...STD } }),
     post: op('Documents', 'Issue a statement of result or transcript', 'Head of Records, System Administrator', {
-      description: 'Only for locked (final) records that are not flagged illegible. Returns the verification code; the PDF is at pdfUrl.',
-      requestBody: jsonBody(ref('DocumentIssue'), { kind: 'STATEMENT_OF_RESULT', issuedTo: 'Federal Ministry of Health', validDays: 365, email: 'graduand@example.com', recipients: ['hr@health.gov.ng'] }),
+      description: 'Only for a student request that has been paid for and confirmed (requestId), for the same record and document type, and only for locked (final) records that are not flagged illegible. Returns the verification code; the PDF is at pdfUrl.',
+      requestBody: jsonBody(ref('DocumentIssue'), { requestId: ID, kind: 'STATEMENT_OF_RESULT', issuedTo: 'Federal Ministry of Health', validDays: 365, email: 'graduand@example.com', recipients: ['hr@health.gov.ng'] }),
       responses: { 201: actionOk(ref('Document'), { message: 'Issued with verification code JK92-CWEU.', data: exDocument }), ...errs(401, 403, 404, 422, 429) },
     }),
   },
@@ -486,6 +491,20 @@ const paths: Json = {
   '/documents/{id}/email': { post: op('Documents', 'Email an issued document', 'Head of Records, System Administrator', { description: 'Sends the PDF to each address separately (recipients never see each other), with a download link valid up to 7 days (never past the document expiry) and the verification code. Refused for revoked or expired documents. Every send is audited.', parameters: [pathId('id', 'Document id')], requestBody: jsonBody(obj({ recipients: { ...arr(str(undefined, { format: 'email' })), minItems: 1, maxItems: 10 } }, ['recipients']), { recipients: ['hr@employer.com', 'admissions@university.edu'] }), responses: { 200: ok('Sent to at least one address', ref('EmailResult'), { ok: true, message: 'Emailed to hr@employer.com, admissions@university.edu.', data: null, warnings: [] }), 502: { description: 'No address could be sent to (e.g. email not configured)', content: { 'application/json': { schema: ref('Error'), example: { error: { message: 'Not sent to hr@employer.com: Email is not configured on this server.', status: 502 } } } } }, ...errs(401, 403, 404, 422, 429) } }) },
   '/documents/{id}/revoke': { post: op('Documents', 'Revoke a document', 'Head of Records, System Administrator', { description: 'Takes effect immediately on the verification page.', parameters: [pathId('id', 'Document id')], requestBody: jsonBody(obj({ reason: str(undefined, { minLength: 5 }) }, ['reason']), { reason: 'Issued to the wrong recipient' }), responses: { 200: actionOk(undefined, { message: 'Code JK92-CWEU revoked. The verification page now shows it as revoked.' }), ...errs(401, 403, 404, 422, 429) } }) },
 
+  // Student document requests (public request site)
+  '/student-requests': {
+    get: op('Student requests', 'Documents students can request, and their fees', SITE, { description: SITE_NOTE, responses: { 200: ok('Documents', dataOf(arr({ type: 'object' })), { data: [{ kind: 'STATEMENT_OF_RESULT', label: 'Statement of result', available: true, amount: '₦5,000.00', charges: '₦177.67', total: '₦5,177.67' }] }), ...STD } }),
+    post: op('Student requests', 'Make a request and start its payment', SITE, {
+      description: `${SITE_NOTE} Send the student to checkoutUrl. If the gateway could not start the payment, checkoutUrl is null and paymentError says why; use /pay to retry. A transcript needs recipientName and recipientEmail.`,
+      requestBody: jsonBody(obj({ matricNo: str(), recordId: id('From the lookup'), kind: str(undefined, { enum: ['STATEMENT_OF_RESULT', 'TRANSCRIPT'] }), email: str(), phone: str(), purpose: str(), recipientName: str(), recipientAddress: str(), recipientEmail: str() }, ['matricNo', 'recordId', 'kind', 'email', 'phone']), { matricNo: '2019247001', recordId: ID, kind: 'STATEMENT_OF_RESULT', email: 'graduand@example.com', phone: '08031234567' }),
+      responses: { 201: ok('Created', dataOf({ type: 'object' }), { data: { requestNo: 'REQ-26-8F3K9Q2M', checkoutUrl: 'https://checkout.paystack.com/…' } }), ...errs(401, 403, 404, 422, 429) },
+    }),
+  },
+  '/student-requests/lookup': { post: op('Student requests', 'Find a student by matric number', SITE, { description: `${SITE_NOTE} Returns the name and programmes only, never results or contact details. Audited.`, requestBody: jsonBody(obj({ matricNo: str() }, ['matricNo']), { matricNo: '2019247001' }), responses: { 200: ok('Student', dataOf({ type: 'object' }), { data: { matricNo: '2019247001', surname: 'OKONKWO', otherNames: 'Chiamaka Grace', records: [{ id: ID, programme: 'M.Sc. Computer Science', degree: 'M.Sc. Computer Science', department: 'Computer Science', faculty: 'Faculty of Physical Sciences', session: '2020/2021', ready: true }] } }), ...errs(401, 403, 404, 422, 429) } }) },
+  '/student-requests/confirm': { post: op('Student requests', 'Ask the gateway about a payment', SITE, { description: SITE_NOTE, requestBody: jsonBody(obj({ reference: str() }, ['reference']), { reference: 'CPGSREQ0123456789ABCDEF' }), responses: { 200: ok('Payment status', dataOf({ type: 'object' }), { data: { requestNo: 'REQ-26-8F3K9Q2M', status: 'successful' } }), ...errs(401, 403, 404, 422, 429) } }) },
+  '/student-requests/{requestNo}': { get: op('Student requests', 'Progress and payment of a request', SITE, { description: SITE_NOTE, parameters: [REQUEST_NO], responses: { 200: ok('Request', dataOf({ type: 'object' })), ...errs(401, 403, 404, 429) } }) },
+  '/student-requests/{requestNo}/pay': { post: op('Student requests', 'Pay for an unpaid request', SITE, { description: `${SITE_NOTE} checkoutUrl is null when the request turns out to be paid already.`, parameters: [REQUEST_NO], responses: { 200: ok('Checkout', dataOf({ type: 'object' }), { data: { requestNo: 'REQ-26-8F3K9Q2M', checkoutUrl: 'https://checkout.paystack.com/…' } }), ...errs(401, 403, 404, 422, 429) } }) },
+
   // Amendments
   '/amendments': { get: op('Amendments', 'List amendments', 'Head of Records, Provost, Auditor, System Administrator', { parameters: [query('status', 'Status', str(undefined, { enum: ['PENDING', 'APPROVED', 'REJECTED'] })), ...PAGE], responses: { 200: ok('Amendments', listOf(ref('Amendment')), { data: [exAmendment], meta: { page: 1, limit: 25, total: 1, pages: 1 } }), ...STD } }) },
   '/amendments/{id}/decision': { post: op('Amendments', 'Approve or reject an amendment', 'Provost (never the person who requested it)', { description: 'Approval creates a new record version and revokes documents issued against the old one. A comment is required to reject.', parameters: [pathId('id', 'Amendment id')], requestBody: jsonBody(obj({ decision: str(undefined, { enum: ['approve', 'reject'] }), comment: str() }, ['decision']), { decision: 'approve' }), responses: { 200: actionOk(undefined, { message: 'Amendment applied. 1 issued document(s) revoked automatically.' }), ...errs(401, 403, 404, 422, 429) } }) },
@@ -535,7 +554,7 @@ export function buildOpenApi(serverUrl: string) {
       { name: 'Faculties', description: 'Academic structure: faculties' }, { name: 'Departments', description: 'Academic structure: departments and their matric number formats' }, { name: 'Programmes', description: 'Academic structure: postgraduate programmes' }, { name: 'Sessions', description: 'Academic sessions, e.g. 2025/2026' }, { name: 'Grading bands', description: 'Minimum CGPA for each class of degree' },
       { name: 'Users', description: 'Staff accounts (System Administrator)' }, { name: 'Records', description: 'Graduand results' },
       { name: 'Result sheets', description: 'Online submission, approval chain and legacy indexing' },
-      { name: 'Digitization boxes', description: 'Physical archive boxes for legacy digitization and their teams' }, { name: 'Files', description: 'Scans and evidence: register, signed links, integrity checks' }, { name: 'Documents', description: 'Statements of result and transcripts' },
+      { name: 'Digitization boxes', description: 'Physical archive boxes for legacy digitization and their teams' }, { name: 'Files', description: 'Scans and evidence: register, signed links, integrity checks' }, { name: 'Documents', description: 'Statements of result and transcripts' }, { name: 'Student requests', description: 'Paid requests for documents, made on the public request site' },
       { name: 'Amendments', description: 'Corrections to locked records (Head of Records requests, Provost decides)' }, { name: 'Audit log', description: 'Tamper-evident record of every action' },
     ],
     paths: withOperationIds(paths),
