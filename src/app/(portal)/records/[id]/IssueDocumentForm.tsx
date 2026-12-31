@@ -1,57 +1,49 @@
 'use client';
 
-import { useState } from 'react';
 import { ActionForm, SubmitButton } from '@/components/forms';
 import type { ActionState } from '@/lib/action-state';
+import type { RequestKind } from '@/lib/request-status';
 
 export type TranscriptDefaults = {
   phone: string; email: string; address: string; modeOfStudy: string; dateRegistered: string;
   admission: { qualification: string; date: string; institution: string }[];
 };
 
+/** The paid request the document is issued for: it fixes the type and fills in the recipient. */
+export type IssueRequest = { id: string; kind: RequestKind; recipientName: string; recipientAddress: string; deliverTo: string };
+
 /**
- * Issue a statement of result or a transcript. A transcript also needs the receiving institution's
+ * Issue a statement of result or a transcript for a paid, confirmed request. A transcript also needs the receiving institution's
  * address (for the forwarding letter) and the student details printed on SPGS Form 044, which are
  * saved on the student for next time.
  */
-export function IssueDocumentForm({ action, student }: {
+export function IssueDocumentForm({ action, request, student }: {
   action: (state: ActionState, fd: FormData) => Promise<ActionState>;
+  request: IssueRequest;
   student: TranscriptDefaults;
 }) {
-  const [kind, setKind] = useState('STATEMENT_OF_RESULT');
-  const transcript = kind === 'TRANSCRIPT';
+  const transcript = request.kind === 'TRANSCRIPT';
   const adm = [...student.admission, { qualification: '', date: '', institution: '' }, { qualification: '', date: '', institution: '' }].slice(0, 3);
 
   return (
     <ActionForm action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <div>
-        <label className="label" htmlFor="kind">Document</label>
-        <select id="kind" name="kind" className="input" value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="STATEMENT_OF_RESULT">Statement of result</option>
-          <option value="TRANSCRIPT">Academic transcript</option>
-        </select>
-      </div>
+      <input type="hidden" name="requestId" value={request.id} />
+      <input type="hidden" name="kind" value={request.kind} />
       <div>
         <label className="label" htmlFor="validDays">Valid for</label>
         <select id="validDays" name="validDays" defaultValue="365" className="input">
           <option value="90">90 days</option><option value="365">1 year</option><option value="1825">5 years</option>
         </select>
       </div>
-      <div className={transcript ? 'sm:col-span-2' : ''}>
+      <div>
         <label className="label" htmlFor="issuedTo">{transcript ? 'Receiving institution or organization' : 'Issued to'}</label>
-        <input id="issuedTo" name="issuedTo" required className="input"
+        <input id="issuedTo" name="issuedTo" required className="input" defaultValue={request.recipientName}
           placeholder={transcript ? 'e.g. Tulane University' : 'The graduand, or e.g. Federal Ministry of Health'} />
       </div>
       {transcript && (
         <div className="sm:col-span-2">
           <label className="label" htmlFor="issuedToAddress">Institution address <span className="font-normal text-muted">(printed under its name on the forwarding letter)</span></label>
-          <textarea id="issuedToAddress" name="issuedToAddress" rows={2} className="input" placeholder={'Office of Graduate Admissions\nNew Orleans, Louisiana'} />
-        </div>
-      )}
-      {!transcript && (
-        <div>
-          <label className="label" htmlFor="email">Graduand&rsquo;s email <span className="font-normal text-muted">(optional)</span></label>
-          <input id="email" name="email" type="email" autoComplete="off" className="input" />
+          <textarea id="issuedToAddress" name="issuedToAddress" rows={2} className="input" defaultValue={request.recipientAddress} placeholder={'Office of Graduate Admissions\nNew Orleans, Louisiana'} />
         </div>
       )}
 
@@ -99,15 +91,15 @@ export function IssueDocumentForm({ action, student }: {
       )}
 
       <div className="sm:col-span-2">
-        <label className="label" htmlFor="recipients">{transcript ? 'Email to' : 'Also send to'} <span className="font-normal text-muted">(optional: {transcript ? 'the receiving institution' : 'employers, institutions, embassies…'})</span></label>
-        <textarea id="recipients" name="recipients" rows={2} className="input"
+        <label className="label" htmlFor="recipients">Email to <span className="font-normal text-muted">(as requested by the student; leave blank to issue without sending)</span></label>
+        <textarea id="recipients" name="recipients" rows={2} className="input" defaultValue={request.deliverTo}
           placeholder={transcript ? 'admissions@university.edu' : 'hr@employer.com, admissions@university.edu'} />
         <p className="mt-1 text-xs text-muted">
           Separate addresses with commas or new lines (up to 10). Each recipient gets their own email with the PDF attached, a download link and the verification code.
           {transcript && ' A transcript is confidential: send it to the institution, not the candidate.'}
         </p>
       </div>
-      <div className="sm:col-span-2"><SubmitButton className="btn-accent">Generate document</SubmitButton></div>
+      <div className="sm:col-span-2"><SubmitButton className="btn-accent">Issue and send</SubmitButton></div>
     </ActionForm>
   );
 }

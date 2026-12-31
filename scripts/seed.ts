@@ -110,6 +110,8 @@ async function demo() {
     ['HOD Computer Science (Demo)', 'hod.csc@demo.unizik.edu.ng', 'HOD', { department: csc._id, faculty: csc.faculty }],
     ['Sub-Dean PG, Physical Sciences (Demo)', 'subdean.phs@demo.unizik.edu.ng', 'FACULTY_PG', { faculty: csc.faculty }],
     ['Internal Auditor (Demo)', 'audit@demo.unizik.edu.ng', 'AUDITOR', {}],
+    ['Exams & Records Officer (Demo)', 'officer@demo.unizik.edu.ng', 'RECORDS_OFFICER', {}],
+    ['Student Request Site (Demo)', 'request.site@demo.unizik.edu.ng', 'REQUEST_PORTAL', {}],
     ['System Admin (Demo)', 'admin@demo.unizik.edu.ng', 'SUPER_ADMIN', {}],
   ];
   const ids: Record<string, mongoose.Types.ObjectId> = {};

@@ -12,13 +12,14 @@ import { issueVerification, verificationUrl } from '@/lib/verify';
 import { buildDocumentPdf, documentLink } from '@/lib/documents';
 import type { ActionState } from '@/lib/action-state';
 import { currentLetterhead } from '@/lib/document-settings';
+import { parseRecipients } from '@/lib/recipients';
+import { claimForIssue, recordSent } from '@/lib/requests';
 import { nextSeq } from '@/models/Counter';
-import { GraduandRecord, Student, Verification } from '@/models';
-
-/** At most this many addresses per send, so the form cannot be used for bulk mail. */
-const MAX_RECIPIENTS = 10;
+import { DocumentRequest, GraduandRecord, Student, Verification } from '@/models';
 
 const Issue = z.object({
+  /** The paid, confirmed request this document is for. */
+  requestId: z.string({ message: 'A document can only be issued for a paid request (requestId)' }),
   kind: z.enum(['STATEMENT_OF_RESULT', 'TRANSCRIPT']),
   issuedTo: z.string().trim().min(3, 'Say who the document is for').max(200),
   issuedToAddress: z.string().trim().max(400).optional(),
@@ -55,18 +56,6 @@ function transcriptDetails(fd: FormData) {
   };
 }
 
-/**
- * Email addresses from free text: separated by commas, semicolons, spaces or new lines.
- * Lower-cased and de-duplicated; any invalid address stops the action and is named.
- */
-function parseRecipients(...texts: (string | undefined)[]) {
-  const list = [...new Set(texts.join(' ').split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean))];
-  const bad = list.filter((e) => !z.email().safeParse(e).success);
-  if (bad.length) fail(`Not a valid email address: ${bad.join(', ')}`);
-  if (list.length > MAX_RECIPIENTS) fail(`Send to at most ${MAX_RECIPIENTS} addresses at a time`);
-  return list;
-}
-
 const kindLabel = (kind: string) => (kind === 'TRANSCRIPT' ? 'academic transcript' : 'statement of result');
 
 /**
@@ -96,6 +85,7 @@ async function emailDocument(user: CurrentUser, verificationId: string, recipien
     if (res.sent) sent.push(email);
     else failed.push({ email, reason: res.reason });
   }
+  await recordSent(verificationId, sent, user);
   await audit(user, 'document.email', 'Verification', verificationId, undefined, { code: v.code, to: sent, failed });
   return { sent, failed };
 }
@@ -112,6 +102,10 @@ function emailSummary({ sent, failed }: { sent: string[]; failed: { email: strin
 
 const pdfLinks = (id: string) => ({ download: `/api/documents/${id}?download=1`, view: `/api/documents/${id}` });
 
+/**
+ * Issues a statement or transcript. Only for a request that has been paid for and confirmed:
+ * without one, no result document can be generated from the portal or the API.
+ */
 export async function issueDocument(recordId: string, _: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
     const user = await requirePermission('transcript:issue');
@@ -123,29 +117,38 @@ export async function issueDocument(recordId: string, _: ActionState, fd: FormDa
     if (!rec!.locked) fail('Only locked (final) records can be issued');
     if (rec!.illegible) fail('This record is flagged illegible; resolve it first');
 
-    // Transcripts print the student's contact and admission details: save what was entered.
-    if (data.kind === 'TRANSCRIPT') {
-      const details = transcriptDetails(fd);
-      const student = await Student.findById(rec!.student);
-      if (!student) missing('Student not found');
-      const before = Object.fromEntries(Object.keys(details).map((k) => [k, student!.get(k)]));
-      const changed = Object.keys(details).filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(details[k as keyof typeof details] ?? null));
-      if (changed.length) {
-        student!.set(details);
-        await student!.save();
-        await audit(user, 'student.update', 'Student', student!._id.toString(),
-          Object.fromEntries(changed.map((k) => [k, before[k]])), Object.fromEntries(changed.map((k) => [k, details[k as keyof typeof details]])));
+    const claim = await claimForIssue(data.requestId, recordId, data.kind, user);
+    let v: Awaited<ReturnType<typeof issueVerification>>, reference: string;
+    try {
+      // Transcripts print the student's contact and admission details: save what was entered.
+      if (data.kind === 'TRANSCRIPT') {
+        const details = transcriptDetails(fd);
+        const student = await Student.findById(rec!.student);
+        if (!student) missing('Student not found');
+        const before = Object.fromEntries(Object.keys(details).map((k) => [k, student!.get(k)]));
+        const changed = Object.keys(details).filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(details[k as keyof typeof details] ?? null));
+        if (changed.length) {
+          student!.set(details);
+          await student!.save();
+          await audit(user, 'student.update', 'Student', student!._id.toString(),
+            Object.fromEntries(changed.map((k) => [k, before[k]])), Object.fromEntries(changed.map((k) => [k, details[k as keyof typeof details]])));
+        }
       }
-    }
 
-    const settings = await currentLetterhead();
-    const prefix = data.kind === 'TRANSCRIPT' ? settings.transcriptRefPrefix : settings.statementRefPrefix;
-    const reference = `${prefix}/${await nextSeq(data.kind === 'TRANSCRIPT' ? 'doc-transcript' : 'doc-statement')}`;
-    const v = await issueVerification({
-      recordId, recordVersion: rec!.version, kind: data.kind, issuedTo: data.issuedTo, userId: user.id, validDays: data.validDays,
-      issuedToAddress: data.kind === 'TRANSCRIPT' ? data.issuedToAddress || undefined : undefined, reference, letterhead: settings,
-    });
-    await audit(user, 'document.issue', 'Verification', v.id, undefined, { record: recordId, kind: data.kind, code: v.code, reference, issuedTo: data.issuedTo });
+      const settings = await currentLetterhead();
+      const prefix = data.kind === 'TRANSCRIPT' ? settings.transcriptRefPrefix : settings.statementRefPrefix;
+      reference = `${prefix}/${await nextSeq(data.kind === 'TRANSCRIPT' ? 'doc-transcript' : 'doc-statement')}`;
+      v = await issueVerification({
+        recordId, recordVersion: rec!.version, kind: data.kind, issuedTo: data.issuedTo, userId: user.id, validDays: data.validDays,
+        issuedToAddress: data.kind === 'TRANSCRIPT' ? data.issuedToAddress || undefined : undefined, reference, letterhead: settings,
+      });
+      if (recipients.length) await DocumentRequest.updateOne({ _id: claim.request._id }, { $set: { deliverTo: recipients } });
+      await claim.finish(v._id, `${reference}, code ${v.code}`);
+    } catch (e) {
+      await claim.release();
+      throw e;
+    }
+    await audit(user, 'document.issue', 'Verification', v.id, undefined, { request: claim.request.requestNo, record: recordId, kind: data.kind, code: v.code, reference, issuedTo: data.issuedTo });
 
     const mail = recipients.length ? await emailDocument(user, v.id, recipients) : null;
     return {

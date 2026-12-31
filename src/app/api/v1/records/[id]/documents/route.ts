@@ -18,7 +18,7 @@ export const GET = v1(async (_req: Request, ctx: RouteCtx) => {
 });
 
 /**
- * Issue a statement of result or transcript. Body: { kind, issuedTo, validDays, email?, recipients? }.
+ * Issue a statement of result or transcript for a paid, confirmed request. Body: { requestId, kind, issuedTo, validDays, email?, recipients? }.
  * recipients: array of addresses (or one comma-separated string); each gets the PDF by email.
  */
 export const POST = v1(async (req: Request, ctx: RouteCtx) => {

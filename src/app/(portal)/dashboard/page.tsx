@@ -143,6 +143,7 @@ async function DashboardContent({ searchParams }: PageProps<'/dashboard'>) {
         {can(user.role, 'legacy:qa') && <StatCard label="QA queue" value={counts.qa} tone="brand" href="/digitization/qa" hint="Indexed sheets to check" />}
         {can(user.role, 'record:lock') && <StatCard label="Ready to lock" value={counts.toLock} tone="accent" href="/digitization?status=QA_PASSED" hint="QA-passed legacy sheets" />}
         {can(user.role, 'amendment:approve') && <StatCard label="Amendments pending" value={counts.amendments} tone="navy" href="/amendments" />}
+        {can(user.role, 'request:process') && <StatCard label="Document requests" value={counts.requests} tone={counts.requests ? 'danger' : 'brand'} href="/requests" hint="Paid, waiting to be confirmed, issued or sent" />}
         {user.role === 'DEPT_OFFICER' && <StatCard label="Returned to you" value={counts.returned} tone={counts.returned ? 'danger' : 'brand'} href="/submissions" hint="Need correction" />}
         <StatCard label="Graduand records" value={records.toLocaleString()} tone="navy" hint={`${legacy.toLocaleString()} legacy · ${online.toLocaleString()} online`} />
         <StatCard label="Locked (archived)" value={locked.toLocaleString()} tone="accent" hint={records ? `${Math.round((locked / records) * 100)}% of all records` : 'No records yet'} />

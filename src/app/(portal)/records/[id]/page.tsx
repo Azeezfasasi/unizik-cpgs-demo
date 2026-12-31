@@ -9,13 +9,13 @@ import { audit } from '@/lib/audit';
 import { can } from '@/lib/rbac';
 import { CLASS_LABELS, semesterGpa, semesterGroups, type ClassOfDegree } from '@/lib/grading';
 import { boardDetails, fmtDate, fmtDateTime, fullName, titleCase, type BoardFields } from '@/lib/format';
-import { Amendment, GraduandRecord, ResultSheet, StoredFile, Verification } from '@/models';
+import { Amendment, DocumentRequest, GraduandRecord, ResultSheet, StoredFile, Verification } from '@/models';
 import { Alert, Badge, Card, DetailList, PageHeader, StatusBadge, PageSkeleton } from '@/components/ui';
 import { ScanViewer } from '@/components/ScanViewer';
-import { issueDocument } from '../../transcripts/actions';
 import { DocumentActions } from '../../transcripts/DocumentActions';
 import { AmendmentForm } from './AmendmentForm';
-import { IssueDocumentForm } from './IssueDocumentForm';
+import { OPEN_STATUSES, KIND_LABELS, type RequestKind } from '@/lib/request-status';
+import { RequestBadge } from '@/components/request-badges';
 import { degreeLabel, describeDegree } from '@/lib/degrees';
 import { getDegrees } from '@/lib/degree-list';
 import { CourseResultsForm } from './CourseResultsForm';
@@ -68,11 +68,12 @@ async function RecordPageContent({ params }: PageProps<'/records/[id]'>) {
 
   const canIssue = can(user.role, 'transcript:issue');
   const canAmend = can(user.role, 'amendment:request');
-  const [files, verifications, amendments, sheetApprovals] = await Promise.all([
+  const [files, verifications, amendments, sheetApprovals, requests] = await Promise.all([
     StoredFile.find({ _id: { $in: r.sheet.files } }).lean(),
     canIssue || can(user.role, 'audit:read') ? Verification.find({ record: r._id }).sort({ createdAt: -1 }).lean() : [],
     Amendment.find({ record: r._id }).sort({ createdAt: -1 }).populate<{ requestedBy: { name: string } }>('requestedBy', 'name').lean(),
     ResultSheet.findById(r.sheet._id).select('approvals').lean(),
+    canIssue ? DocumentRequest.find({ record: r._id, status: { $in: OPEN_STATUSES } }).sort({ paidAt: 1 }).select('requestNo kind status recipientName').lean() : [],
   ]);
   const pendingAmendment = amendments.some((a) => a.status === 'PENDING');
   const fileList = files.map((f) => ({ id: f._id.toString(), name: f.originalName ?? 'scan' }));
@@ -158,12 +159,18 @@ async function RecordPageContent({ params }: PageProps<'/records/[id]'>) {
 
           {canIssue && r.locked && (
             <Card title="Issue a statement of result or transcript">
-              <IssueDocumentForm action={issueDocument.bind(null, id)} student={{
-                phone: r.student.phone ?? '', email: r.student.email ?? '', address: r.student.address ?? '',
-                modeOfStudy: r.student.modeOfStudy ?? '',
-                dateRegistered: r.student.dateRegistered ? new Date(r.student.dateRegistered).toISOString().slice(0, 10) : '',
-                admission: (r.student.admission ?? []).map((a) => ({ qualification: a.qualification ?? '', date: a.date ?? '', institution: a.institution ?? '' })),
-              }} />
+              {requests.length ? (
+                <ul className="space-y-3">
+                  {requests.map((q) => (
+                    <li key={q._id.toString()} className="flex flex-wrap items-center justify-between gap-3 text-sm">
+                      <span><Link className="link font-mono" href={`/requests/${q._id}`}>{q.requestNo}</Link> · {KIND_LABELS[q.kind as RequestKind]} to {q.recipientName}</span>
+                      <RequestBadge status={q.status} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted">Documents are issued only for requests that have been paid for. This student has no paid request waiting; they can make one on the student request site.</p>
+              )}
             </Card>
           )}
 
