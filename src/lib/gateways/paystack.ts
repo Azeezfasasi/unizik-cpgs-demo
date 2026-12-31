@@ -30,7 +30,9 @@ export class PaystackGateway implements PaymentGateway {
     const body = (await res.json().catch(() => null)) as PaystackResponse<T> | null;
     if (!res.ok || !body?.status) {
       console.error('[paystack] error', res.status, path, body?.message);
-      throw new GatewayError(res.status === 404 ? 'The payment service has no record of this transaction yet.' : 'The payment service could not start or check this payment. Please try again.');
+      // Paystack answers an unknown reference with 400, not 404.
+      const unknown = res.status === 404 || (res.status === 400 && /reference not found/i.test(body?.message ?? ''));
+      throw new GatewayError(unknown ? 'The payment service has no record of this transaction yet.' : 'The payment service could not start or check this payment. Please try again.');
     }
     return body;
   }
